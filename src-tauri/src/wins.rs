@@ -179,7 +179,19 @@ pub fn request_close(h: &Host, win: u64) {
 /// the app's own pages).
 pub fn app_url_allowed(u: &url::Url) -> bool {
     let s = u.as_str();
-    s.starts_with(APP_BASE) || s.starts_with("https://tauri.localhost/") || s.starts_with("tauri://localhost/")
+    s.starts_with(APP_BASE) || s.starts_with("https://tauri.localhost/") || s.starts_with("tauri://localhost/") || sandbox_frame(u)
+}
+
+/// macOS asks the navigation rule about frames as well (WebView2: only about the window's own page) and does not say which one it
+/// is, so the pages of the script runner, modules and add-ons have to pass here. They are framed with `sandbox="allow-scripts"`
+/// and cannot move the window. Should a window ever show one itself, it gets no bridge: see MODULE_FRAME_JS and TOP.
+#[cfg(target_os = "macos")]
+fn sandbox_frame(u: &url::Url) -> bool {
+    matches!(u.scheme(), "penny-module" | "penny-addon")
+}
+#[cfg(not(target_os = "macos"))]
+fn sandbox_frame(_u: &url::Url) -> bool {
+    false
 }
 
 /// Injected after the shim: `window.open(url, name, features)` first tells the host the frame name and features
@@ -311,7 +323,7 @@ fn read(p: &Path) -> Option<String> {
 /// Module and script-runner frames talk to the app only through `parent.postMessage` (module-host.mjs asks for the
 /// permissions there). Tauri's own call function is put into them as well (see TOP below); WebView2 does not hand a frame's
 /// messages to the app and the page CSP stops the fetch, but the way out is closed here too, before any page script runs.
-const MODULE_FRAME_JS: &str = r#"if(window.top!==window.self&&(location.hostname==='penny-module.localhost'||location.hostname.startsWith('penny-addon.')||location.protocol==='penny-module:'||location.protocol==='penny-addon:')){(()=>{
+const MODULE_FRAME_JS: &str = r#"if(location.protocol==='penny-module:'||location.protocol==='penny-addon:'||(window.top!==window.self&&(location.hostname==='penny-module.localhost'||location.hostname.startsWith('penny-addon.')))){(()=>{
  const no=()=>{throw Error('not available in a module')};
  for(const [o,k] of [[window.chrome&&window.chrome.webview,'postMessage'],[window.chrome&&window.chrome.webview,'postMessageWithAdditionalObjects'],[window.chrome,'webview'],[window,'ipc'],[window,'__TAURI_INTERNALS__']]){
   if(!o)continue;const v=k==='postMessage'||k==='postMessageWithAdditionalObjects'?no:undefined;
@@ -335,7 +347,7 @@ pub fn init_script(h: &Host, win: u64, preload: Option<&str>, overlay: &Value) -
     // Electron puts the preload in the top frame only, so the bridge (codec, shim, preload) is kept out of child frames:
     // in the sandboxed script-runner / module iframes (origin "null") the shim's event listen made Tauri IPC answer
     // 500 "Origin header is not a valid URL", and its sync XHR / inline styles broke their CSP.
-    const TOP: &str = "if(window.top===window.self){\n";
+    const TOP: &str = "if(window.top===window.self&&location.protocol!=='penny-module:'&&location.protocol!=='penny-addon:'){\n";
     s.push_str(MODULE_FRAME_JS);
     s.push_str(TOP);
     if let Some(c) = read(&rh.join("codec.cjs")) {
@@ -1008,5 +1020,30 @@ pub async fn op(h: &Arc<Host>, op: &str, a: Value) -> R {
         }
         "win.capture" => Err(json!({"message":"unsupported: win.capture (stage 0)","code":"unsupported"})),
         _ => Err(json!({"message": format!("unsupported op {op}"), "code":"unsupported"})),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_stay_on_app_pages() {
+        let ok = |s: &str| app_url_allowed(&url::Url::parse(s).unwrap());
+        assert!(ok(&format!("{APP_BASE}index.html")));
+        for s in ["https://example.com/", "http://127.0.0.1:8502/", "file:///etc/hosts", "data:text/html,x", "penny-other://a/", "tauri://evil/", "about:blank"] {
+            assert!(!ok(s), "{s}");
+        }
+        for s in ["penny-module://script-runner/", "penny-addon://demo.localhost/main?theme=dark"] {
+            assert_eq!(ok(s), cfg!(target_os = "macos"), "{s}");
+        }
+    }
+
+    #[test]
+    fn framed_pages_may_come_from_modules_and_addons_only() {
+        let p = patch_policy("default-src 'self'; frame-src penny-module:");
+        let frames = p.split("; ").find(|d| d.starts_with("frame-src")).unwrap().split(' ').skip(1).collect::<Vec<_>>();
+        assert!(frames.contains(&PENNY_MODULE_ORIGIN) && frames.contains(&PENNY_ADDON_ORIGINS));
+        assert!(!patch_policy("default-src 'self'; frame-src 'none'").contains(PENNY_ADDON_ORIGINS));
     }
 }

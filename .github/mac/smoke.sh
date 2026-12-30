@@ -66,7 +66,7 @@ PY
   "$T/wins" $pid; writes $pid; echo "files: $(find "$PENNY_USER_DATA" -name '*.json.gz' | wc -l) packs: $(find "$PENNY_USER_DATA" -name 'pack-*.bin' | wc -l)"
   B="$("$T/wins" $pid | awk '/usable/{u=$6} /^window/&&$3+$5>u{print}')"; [ -z "$B" ] || { echo "below the usable screen: $B"; ok=1; }
   [ $n != 3 ] || for want in 'same[^a-z]*true' '1>2>1>2' 'merge[^a-z]*true' 'form[^a-z]*true' 'Cmd.Z Cmd' 'bar[^a-z]*named'; do grep '\[probe\]' "$PENNY_HOST_LOG" | grep -q "$want" || { echo "run 3: no $want"; ok=1; }; done
-  [ $n != 4 ] || for want in 'home[^a-z]*open' 'notice[^a-z]*true' 'times[^a-z]*true' 'feed[^a-z]*true' 'ribbon[^a-z]*drawn' 'panel[^a-z]*answers' 'hidden[^a-z]*true'; do grep '\[probe\]' "$PENNY_HOST_LOG" | grep -q "$want" || { echo "run 4: no $want"; ok=1; }; done
+  [ $n != 4 ] || for want in 'home[^a-z]*open' 'notice[^a-z]*true' 'times[^a-z]*true' 'feed[^a-z]*true' 'ribbon[^a-z]*drawn' 'panel[^a-z]*answers' 'sandbox[^a-z]*shut' 'hidden[^a-z]*true'; do grep '\[probe\]' "$PENNY_HOST_LOG" | grep -q "$want" || { echo "run 4: no $want"; ok=1; }; done
   if [ $n = 4 ]; then   # Cmd+Q asks (needs the runner's permission to press keys: only reported)
     osascript -e 'tell application "Penny Chart" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "q" using command down' && sleep 5
     screencapture -x "$OUT/cmd-q.png"; kill -0 $pid 2>/dev/null && echo 'Cmd+Q: still running' || echo 'Cmd+Q: ended'; "$T/wins" $pid
