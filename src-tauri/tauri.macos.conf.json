@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "macOSPrivateApi": true
+  },
+  "bundle": {
+    "icon": ["../assets/mac/icon.png", "../assets/mac/app.icns"]
+  }
+}

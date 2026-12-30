@@ -1,0 +1,57 @@
+# Penny Chart.app / .dmg from this source on a GitHub Mac runner, the way README.md says.
+name: macOS build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "macos-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  tests:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env: { CARGO_TARGET_DIR: "${{ github.workspace }}/../test-target" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shared core
+        run: cargo test --manifest-path rust-core/Cargo.toml --all-features --locked 2>&1 | tail -60; exit ${PIPESTATUS[0]}
+      # tauri's build script looks for the feature in [dependencies] only; `cargo tauri build` writes it there by itself
+      - run: sed -i '' 's/^tauri = { version = "2", features = \["image-ico"/tauri = { version = "2", features = ["macos-private-api", "image-ico"/' src-tauri/Cargo.toml && grep -c '"macos-private-api", "image-ico"' src-tauri/Cargo.toml
+        if: always()
+      - name: App
+        if: always()
+        run: cargo test --manifest-path src-tauri/Cargo.toml -- --test-threads 1 2>&1 | tail -120; exit ${PIPESTATUS[0]}
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.3'
+      DMG: Penny-Chart-4.2.0-mac.dmg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Tauri CLI
+        run: npm install --global @tauri-apps/cli@2
+      - name: Pack
+        run: node scripts/pack.cjs
+      - name: Build
+        working-directory: src-tauri
+        env: { PENNY_RELAY_URL: "${{ secrets.PENNY_RELAY_URL }}" }
+        run: |
+          [ -n "$PENNY_RELAY_URL" ] || unset PENNY_RELAY_URL
+          tauri build --config ../pack/tauri.pack.json
+          grep -q macos-private-api Cargo.toml
+      - name: Check the bundle
+        run: |
+          B=src-tauri/target/release/bundle; APP="$B/macos/Penny Chart.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          lipo -archs "$APP/Contents/MacOS/penny-chart-rust"
+          plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist"
+          mkdir -p out; cp "$B"/dmg/*.dmg "out/$DMG"
+          hdiutil verify "out/$DMG"; ls -la out; shasum -a 256 out/*.dmg | tee out/SHA256.txt
+      - name: Start the app four times
+        run: bash .github/mac/smoke.sh "out/$DMG" out/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: penny-chart-mac, path: out, retention-days: 7, if-no-files-found: ignore }
