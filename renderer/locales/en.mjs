@@ -3132,7 +3132,7 @@ export default {
   "updates.title": "Update",
   "updates.loading": "Loading update status.",
   "updates.unconfigured": "The update server is not configured.",
-  "updates.mac": "The Mac version has no automatic updates. Download the .dmg of the new version and replace Penny Chart in Applications.",
+  "updates.mac": "The Mac version has no automatic updates. The update button opens the download page. Download the .dmg of the new version and replace Penny Chart in Applications.",
   "updates.development": "Automatic updates are disabled during development.",
   "updates.available": "Version {version} is available.",
   "updates.failed": "Could not check for updates.",

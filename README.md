@@ -1,4 +1,4 @@
-# Penny Chart 4.2.0 for Mac (소스)
+# Penny Chart 4.2.1 for Mac (소스)
 
 주식·코인 차트 프로그램의 Mac용 소스입니다. Tauri 2(Rust)와 JavaScript로 만들었습니다.
 

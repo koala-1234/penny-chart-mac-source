@@ -3139,7 +3139,7 @@ export default {
   "updates.title": "업데이트",
   "updates.loading": "업데이트 상태를 불러오는 중입니다.",
   "updates.unconfigured": "업데이트 서버가 설정되지 않았습니다.",
-  "updates.mac": "맥용은 자동 업데이트가 없습니다. 새 버전의 .dmg를 받아 응용 프로그램 폴더의 Penny Chart를 바꿔 주세요.",
+  "updates.mac": "맥용은 자동 업데이트가 없습니다. 업데이트 버튼을 누르면 받는 곳이 열립니다. 새 버전의 .dmg를 받아 응용 프로그램 폴더의 Penny Chart를 바꿔 주세요.",
   "updates.development": "개발 실행에서는 자동 업데이트를 사용하지 않습니다.",
   "updates.available": "새 버전 v{version}이 있습니다.",
   "updates.failed": "업데이트를 확인하지 못했습니다.",
