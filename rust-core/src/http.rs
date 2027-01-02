@@ -105,7 +105,7 @@ const UA: &str = "node";
 
 fn client_manual() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
-    C.get_or_init(|| reqwest::Client::builder().user_agent(UA).redirect(reqwest::redirect::Policy::none()).build().expect("http client"))
+    C.get_or_init(|| reqwest::Client::builder().user_agent(UA).use_rustls_tls().redirect(reqwest::redirect::Policy::none()).build().expect("http client"))
 }
 
 fn client() -> &'static reqwest::Client {
@@ -113,11 +113,18 @@ fn client() -> &'static reqwest::Client {
     C.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent(UA)
+            .use_rustls_tls()
             // Node fetch (undici) follows redirects and decompresses gzip/br/deflate; match it
             .redirect(reqwest::redirect::Policy::limited(20))
             .build()
             .expect("http client")
     })
+}
+
+/// opendart.fss.or.kr offers TLS 1.2 without ECDHE only, which rustls does not implement: the system TLS is used for it.
+fn client_dart() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| reqwest::Client::builder().user_agent(UA).use_native_tls().redirect(reqwest::redirect::Policy::limited(20)).build().expect("http client"))
 }
 
 /// [`send`] with the body of a 2xx answer written to `to` as it arrives (a large file never sits in memory); the returned
@@ -153,7 +160,7 @@ pub async fn send(req: Request) -> Result<Response> {
 
 async fn open(req: &Request) -> Result<reqwest::Response> {
     let method = reqwest::Method::from_bytes(req.method.to_ascii_uppercase().as_bytes())?;
-    let mut b = if req.no_redirect { client_manual() } else { client() }.request(method, &req.url);
+    let mut b = if req.no_redirect { client_manual() } else if req.url.starts_with("https://opendart.fss.or.kr/") { client_dart() } else { client() }.request(method, &req.url);
     for (k, v) in &req.headers {
         b = b.header(k.as_str(), v.as_str());
     }

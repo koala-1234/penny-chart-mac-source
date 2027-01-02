@@ -5,6 +5,8 @@ let mouse=null;
 function place(menu){
  if(!menu.isConnected)return;const limitY=innerHeight-4,r0=menu.getBoundingClientRect();if(!r0.width)return;
  if(!menu._at)menu._at=mouse&&performance.now()-mouse.t<1500?{x:mouse.x,y:mouse.y}:{x:r0.left,y:r0.top};   // opened from the keyboard: where the engine put it
+ // WebKit (the Mac app) paints a fixed box inside a scrolling pane only as far as the pane's edge, so the menu of the price axis was cut off. The top layer is outside of the pane
+ if(menu.showPopover&&!menu.popover){menu.popover='manual';menu.style.margin='0';menu.style.color='inherit';menu.showPopover();}
  menu.style.position='fixed';menu.style.right='auto';menu.style.bottom='auto';menu.style.zIndex='16000';
  if(menu.scrollHeight>limitY-4){menu.style.maxHeight=(limitY-4)+'px';menu.style.overflowY='auto';}
  const r=menu.getBoundingClientRect();menu.style.left=Math.max(4,Math.min(menu._at.x,innerWidth-4-r.width))+'px';menu.style.top=Math.max(4,Math.min(menu._at.y,limitY-r.height))+'px';

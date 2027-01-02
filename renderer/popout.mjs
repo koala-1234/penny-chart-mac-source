@@ -119,7 +119,9 @@ function mergeAlertEditor(editor) {
   }
   const [list, entry] = found, d = entry.win.document;
   list.querySelector(':scope > .oac-alert-editor')?.querySelector('.oac-dialog__head button')?.click();   // one form at a time
+  const before = [entry.win.outerWidth, entry.win.outerHeight]; let fitted;
   editor.__pop = true; editor.setAttribute('data-merged', '');
+  list.classList.add('has-form');   // a class, not :has(): WebKit kept the short list after the form had gone
   list.querySelector(':scope > .oac-dialog__foot').before(d.adoptNode(editor));
   const ex = editor.querySelector('.oac-dialog__head button'); if (ex) { ex.classList.add('pp-x'); ex.textContent = '×'; }   // 3.2.45: the form's close looks like the window's
   // Fit the window to list + form with no empty band: widen first (the form is two columns from 700px), then measure the height.
@@ -127,7 +129,16 @@ function mergeAlertEditor(editor) {
   const content = x => [...x.children].reduce((s, y) => s + y.offsetHeight, 0) + 24;   // the stretched body: its rows plus padding and gaps
   const need = () => [...list.children].reduce((h, c) => h + (c === editor ? [...editor.children].reduce((s, x) => s + (x.classList.contains('oac-dialog__body') ? content(x) : x.offsetHeight), 0) : c.offsetHeight), 0);
   try { if (w.outerWidth < 700) w.resizeTo(700, w.outerHeight); } catch { /* fixed size */ }
-  w.setTimeout(() => { try { w.resizeTo(w.outerWidth, Math.min(w.screen.availHeight - 40, need() + frame() + 36)); } catch { /* fixed size */ } }, 120);
+  w.setTimeout(() => { if (!editor.isConnected) return; try { w.resizeTo(w.outerWidth, Math.min(w.screen.availHeight - 40, need() + frame() + 36)); } catch { /* fixed size */ } }, 120);
+  w.setTimeout(() => { fitted = [w.outerWidth, w.outerHeight]; }, 600);
+  // The form has gone: the list takes the window again, at the size it had (unless the user changed it meanwhile).
+  const gone = new MutationObserver(() => {
+    if (editor.parentElement === list) return;
+    gone.disconnect(); if (list.querySelector(':scope > .oac-alert-editor')) return;   // another form took its place
+    list.classList.remove('has-form');
+    if (!w.closed && (!fitted || Math.abs(fitted[0] - w.outerWidth) + Math.abs(fitted[1] - w.outerHeight) < 4)) try { w.resizeTo(...before); } catch { /* fixed size */ }
+  });
+  gone.observe(list, { childList: true });
   w.focus(); (editor.querySelector('select,input:not([type=hidden])') || editor).focus?.();
   return true;
 }
@@ -209,7 +220,9 @@ export function popOut(node) {
   if (node.localName === 'dialog' && !node.open) node.setAttribute('open', '');
   const hd = node.querySelector('.hd-head'); if (hd) hd.removeAttribute('title');   // "drag the title row" is for the inline dialog; the window's title bar moves this one
   d.addEventListener('keydown', ev => {
-    if (ev.key !== 'Escape' || ev.defaultPrevented) return;
+    const closeKey = window.__PENNY__?.mac && ev.code === 'KeyW' && ev.ctrlKey && !ev.altKey && !ev.shiftKey;   // Cmd+W closes a window on a Mac
+    if (ev.key !== 'Escape' && !closeKey || ev.defaultPrevented) return;
+    if (closeKey) ev.preventDefault();
     if (node.localName === 'dialog') { const c = new Event('cancel', { cancelable: true }); node.dispatchEvent(c); if (!c.defaultPrevented) node.close(); }
     else { const b = closeButtonOf(node); if (b) b.click(); }
   });
@@ -238,6 +251,29 @@ function fitIndicatorSettings(node, w) {
   node.__fitWindow = () => w.setTimeout(() => fit(true), 60);   // another tab: grow when it needs more room, never shrink under the user
   w.setTimeout(() => fit(false), 150);
 }
+// The engine opens a colour field's palette in the main window's overlay layer, behind the popped-out settings window that holds the field.
+// Move it next to its swatch and close it on a press elsewhere in that window (the engine only listens in the main document).
+function adoptPalette(pal) {
+  for (const [node, e] of wins) {
+    if (e.done || e.win.closed) continue;
+    const trigger = node.querySelector('.oac-color__trigger[aria-expanded=true]'); if (!trigger) continue;
+    const d = e.win.document;
+    node.parentElement.append(pal);
+    const put = (k, v) => pal.style.setProperty(k, v, 'important');
+    put('position', 'fixed'); put('z-index', '2147483001');
+    const r = trigger.getBoundingClientRect(), w = pal.offsetWidth, h = pal.offsetHeight, W = e.win.innerWidth, H = e.win.innerHeight;
+    put('left', Math.max(8, Math.min(W - w - 8, r.right - w)) + 'px');
+    put('top', Math.max(8, r.bottom + 5 + h > H - 8 ? Math.min(H - h - 8, r.top - h - 5) : r.bottom + 5) + 'px');
+    const outside = ev => {
+      if (pal.isConnected && pal.ownerDocument === d && !pal.hidden && (pal.contains(ev.target) || trigger.contains(ev.target))) return;
+      d.removeEventListener('pointerdown', outside, true);
+      if (trigger.getAttribute('aria-expanded') === 'true') trigger.click();
+    };
+    d.addEventListener('pointerdown', outside, true);
+    pal.querySelector('button')?.focus();
+    return;
+  }
+}
 export function installPopouts() {
   if (installed) return; installed = true; patchDocument();
   const proto = HTMLDialogElement.prototype, orig = proto.show;
@@ -245,6 +281,7 @@ export function installPopouts() {
   new MutationObserver(muts => {
     for (const m of muts) for (const n of m.addedNodes) {
       if (n.nodeType !== 1) continue;
+      if (n.matches('.oac-color__popover') && n.ownerDocument === document && !n.hidden) { adoptPalette(n); continue; }
       const list = n.matches?.('.oac-dialog') ? [n] : [...(n.querySelectorAll?.('.oac-dialog') || [])];
       for (const p of list) if (p.ownerDocument === document && !p.__pop) try { popOut(p); } catch (e) { console.error(e); }
     }

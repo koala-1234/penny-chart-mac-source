@@ -179,6 +179,11 @@ fn window_ids(b: &Bg) -> Vec<u64> {
 fn known(b: &Bg, win: u64) -> bool {
     window_ids(b).contains(&win)
 }
+/// The main window (the oldest) is kept in the background while another window is open.
+#[cfg(target_os = "macos")]
+pub fn main_hidden() -> bool {
+    bg().is_some_and(|b| window_ids(&b).first().is_some_and(|id| !shown(&b, *id).0))
+}
 /// (isVisible, isMinimized)
 fn shown(b: &Bg, win: u64) -> (bool, bool) {
     if harness(b) {
@@ -693,7 +698,7 @@ async fn alerts_notify(b: Arc<Bg>, win: u64, payload: Value) -> Result<Value, St
         };
         let body = slice16(&body, 1000);
         let (t2, click) = (title.clone(), notify_click(win));
-        tauri::async_runtime::spawn_blocking(move || crate::host::toast::show(&t2, &body, true, Some(click)));
+        tauri::async_runtime::spawn_blocking(move || crate::host::toast::show(&t2, &body, !cfg!(target_os = "macos"), Some(click)));
     }
     let hidden = !shown(&b, win).0;
     let d = discord_value().await;

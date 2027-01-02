@@ -38,9 +38,9 @@
 /* Alert list and alert editor in one window (popout.mjs mergeAlertEditor): list on top, form below. */
 .oac-alerts[data-popout]{display:flex!important;flex-direction:column}
 .oac-alerts[data-popout]>.oac-dialog__body{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 14px}
-.oac-alerts[data-popout]:has(>.oac-alert-editor)>.oac-dialog__body{flex:0 0 auto;max-height:34vh}
-.oac-alerts[data-popout]:has(>.oac-alert-editor)>.oac-dialog__foot{display:none}
-.oac-alerts[data-popout]:has(>.oac-alert-editor) .oac-empty{margin:4px 0;padding:0}
+.oac-alerts[data-popout].has-form>.oac-dialog__body{flex:0 0 auto;max-height:34vh}
+.oac-alerts[data-popout].has-form>.oac-dialog__foot{display:none}
+.oac-alerts[data-popout].has-form .oac-empty{margin:4px 0;padding:0}
 .oac-alerts>.oac-alert-editor[data-merged]{position:static!important;inset:auto!important;transform:none!important;width:auto!important;max-width:none!important;max-height:none!important;min-height:0;flex:1 1 auto;display:flex;flex-direction:column;margin:0;border:0;border-top:1px solid var(--oac-bd,#2c2c2c);border-radius:0;box-shadow:none;background:transparent;overflow:hidden}
 .oac-alerts>.oac-alert-editor[data-merged]>.oac-dialog__head{min-height:0;padding:8px 14px 0}
 .oac-alerts>.oac-alert-editor[data-merged] .oac-dialog__title{font-size:13px}
@@ -105,3 +105,5 @@
 .oac-widget .oac-indset .penny-plot-extra-hidden .oac-row.penny-fold-row,.oac-widget .oac-indset .penny-plot-extra-hidden .oac-row[data-key$=":lineStyle"],.oac-widget .oac-indset .penny-plot-extra-hidden .oac-row[data-key$=":type"]{display:none!important}
 .oac-widget .oac-indset .penny-plot-extra{margin:0 0 8px;font-size:12px}
 .oac-widget .oac-indset .penny-part-hidden{display:none!important}
+/* in a low chart (two rows) the pinned block was taller than the rail and lay over every drawing tool: it scrolls with them */
+.oac-widget .oac-rail .oac-rail__ctl{position:static}

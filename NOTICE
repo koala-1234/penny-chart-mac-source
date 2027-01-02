@@ -143,3 +143,10 @@ SOFTWARE.
 
 secure-remote-password 0.3.1 (MIT)
 LinusU/secure-remote-password
+
+Penny Chart for Mac, modified version
+=====================================
+Based on Penny Chart, Copyright 2026 dorytossy, https://github.com/koala-1234/penny-chart-source (AGPL-3.0)
+Modified on 2027-01-01 and 2027-01-02, starting from Penny Chart 4.2.1 for Mac (commit fa42c17). Licensed under AGPL-3.0-only like the original.
+What was changed is listed in CHANGES.md. The OpenAlgo Charts files in renderer/vendor were changed in two places; the changes are listed there too.
+This version is not made or endorsed by the original author.

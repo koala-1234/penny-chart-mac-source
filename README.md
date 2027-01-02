@@ -2,8 +2,11 @@
 
 주식·코인 차트 프로그램의 Mac용 소스입니다. Tauri 2(Rust)와 JavaScript로 만들었습니다.
 
+> **원작을 고친 비공식 버전입니다.** 원작은 코알라(dorytossy) 님의 [penny-chart-mac-source](https://github.com/koala-1234/penny-chart-mac-source)이고, 이 버전은 4.2.1(`fa42c17`)에서 시작했습니다. 원작자가 만들거나 보증한 버전이 아닙니다.
+> 바꾼 것과 고친 버그는 [CHANGES.md](CHANGES.md)에 있습니다. 아래 설명은 원작 README에 이 버전의 내용을 더한 것입니다.
+>
 > **오픈소스 · AGPL-3.0.** 범위별 라이선스는 [LICENSING.md](LICENSING.md)에 있습니다.
-> 배포하는 `.dmg`는 이 코드를 그대로 묶은 것입니다.
+> 이 버전은 `.dmg`를 나눠 주지 않습니다. 소스를 받아 직접 빌드합니다.
 
 ## 빌드 (Apple Silicon, macOS 13.3 이상)
 
@@ -19,6 +22,13 @@ cargo tauri build --config ../pack/tauri.pack.json
 `Penny Chart.app`은 `src-tauri/target/release/bundle/macos/`에, `.dmg`는 `src-tauri/target/release/bundle/dmg/`에 생깁니다.
 
 개발자가 아니라면 AI에게 점검과 빌드를 맡길 수 있습니다. 그대로 붙여 넣는 지시문은 [홈페이지](https://penny-chart.dorytossy.workers.dev/#open)에 있습니다.
+
+## 이 버전을 쓸 때 알아둘 점
+
+- 원작의 공식 `.dmg`를 덮어 설치하면 이 버전에서 고친 것이 사라집니다.
+- 임시 서명으로 다시 빌드해 바꿔 넣으면 macOS가 키체인 접근을 다시 물을 수 있습니다. 답할 때까지 계정 동기화가 멈춥니다. 본인의 Apple 개발 인증서로 서명하면 처음 한 번만 물었습니다.
+- 알람은 맥 알림, 디스코드, 아이폰 푸시 중에서 골라 받습니다. 원작의 디스코드 알람은 그대로 있습니다(설정의 "Discord로 알람 보내기"). 방법별 차이는 [CHANGES.md](CHANGES.md)의 표를 보세요.
+- 맥과 아이폰을 둘 다 꺼도 오는 알람을 쓰려면 각자 알람 서버를 띄워야 합니다. 방법은 [아이폰 저장소의 `alarm-server` 폴더](https://github.com/ssjh6310-gif/penny-chart-ios-source/tree/main/alarm-server)에 있습니다. 서버 주소와 키는 `~/Library/Application Support/penny-chart-rust/alarm-server.json`에 `{"url":"https://…","key":"…"}`로 넣습니다. 이 파일이 없으면 서버 기능은 꺼져 있고, 나머지는 그대로 동작합니다.
 
 ## 처음 열 때
 

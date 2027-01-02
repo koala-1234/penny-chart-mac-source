@@ -12,6 +12,7 @@ import {evaluate,describe,validate,FIELDS,INDICATORS,FUNCTIONS,LIMITS} from './f
 import {backtest,DEFAULTS as BACKTEST_DEFAULTS} from './backtest.mjs';
 import {openUi,highlightUi,listUiTargets} from './ui-guide.mjs';
 import {aiEditTools} from './ai-edit-tools.mjs';
+import {alarmTools} from './alarm-tools.mjs';
 import {evaluate as evaluateSetup,PRESETS as SETUP_PRESETS} from './setup-engine.mjs';
 import {load as loadSetupConfig,save as saveSetupConfig,engineOptions as setupOptions,weightsOf as setupWeights,newExtraId} from './setup-config.mjs';
 const INTERVALS=['1m','3m','5m','15m','30m','1h','2h','4h','1d','1w','1W','1mo'];
@@ -163,5 +164,5 @@ const tools={
  async watchlist_remove({symbol}){const s=resolveSymbol(symbol).symbol;return {removed:await window.desk.removeWatch(s),symbol:s};},
  async new_tab({symbol}={}){await window.desktopUI.newTab();if(symbol)return tools.open_chart({symbol});return {tabs:window.desktopUI.getState().tabs.length};},
 };
-Object.assign(tools,aiEditTools);
+Object.assign(tools,aiEditTools,alarmTools(resolveSymbol));
 window.agentBridge={async run(name,args){const fn=tools[name];if(!fn)throw Error(l10n('agb.unknownTool')+name);await window.ready;return fn(args||{});},chartContext};

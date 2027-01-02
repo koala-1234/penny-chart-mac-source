@@ -9,7 +9,7 @@ use super::market_common::{arg, envelope, json_parse_error, now_ms, or_obj, trut
 use crate::ipc::{Ctx, Router};
 use penny_core::crypto_backend as core;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -24,6 +24,8 @@ pub struct Backend {
     queue: tokio::sync::Mutex<f64>,
     markets: tokio::sync::Mutex<Option<Value>>,
     quotes: Mutex<Vec<(String, f64, Value)>>,
+    /// coins an exchange refused while it answered for others (delisted): left out until the next start
+    gone: Mutex<HashSet<String>>,
 }
 static SVC: OnceLock<Arc<Backend>> = OnceLock::new();
 
@@ -66,6 +68,9 @@ fn gzip(b: &[u8]) -> Vec<u8> {
     let _ = e.write_all(b);
     e.finish().unwrap_or_default()
 }
+fn status_error(status: u16) -> String {
+    if status == 429 { t("ui.0168fb5e5651", &[]) } else { t("ui.c2c1b77b642c", &[("p0", status.to_string())]) }
+}
 fn net_error(e: &impl std::fmt::Display) -> String {
     let s = e.to_string();
     if s.starts_with("replay:") {
@@ -78,7 +83,7 @@ fn net_error(e: &impl std::fmt::Display) -> String {
 impl Backend {
     fn new(dir: PathBuf) -> Backend {
         let _ = std::fs::create_dir_all(&dir);
-        Backend { dir, core: Mutex::new(core::Core::default()), requests: Mutex::new(HashMap::new()), queue: tokio::sync::Mutex::new(0.0), markets: tokio::sync::Mutex::new(None), quotes: Mutex::new(Vec::new()) }
+        Backend { dir, core: Mutex::new(core::Core::default()), requests: Mutex::new(HashMap::new()), queue: tokio::sync::Mutex::new(0.0), markets: tokio::sync::Mutex::new(None), quotes: Mutex::new(Vec::new()), gone: Mutex::new(HashSet::new()) }
     }
     fn file(&self, s: &str, i: &str) -> PathBuf {
         self.dir.join(format!("{s}_{i}.json.gz"))
@@ -93,17 +98,50 @@ impl Backend {
         key
     }
     async fn request(&self, url: &str) -> Result<String, String> {
+        let (status, text) = self.fetch(url).await?;
+        if (200..300).contains(&status) { Ok(text) } else { Err(status_error(status)) }
+    }
+    async fn fetch(&self, url: &str) -> Result<(u16, String), String> {
         let mut next = self.queue.lock().await;
         let wait = (*next - now_ms()).max(0.0);
         if wait > 0.0 {
             tokio::time::sleep(std::time::Duration::from_millis(wait as u64)).await;
         }
         *next = now_ms() + 180.0;
-        let (status, text) = core::get(url, 15000).await.map_err(|e| net_error(&e))?;
-        if !(200..300).contains(&status) {
-            return Err(if status == 429 { t("ui.0168fb5e5651", &[]) } else { t("ui.c2c1b77b642c", &[("p0", status.to_string())]) });
+        core::get(url, 15000).await.map_err(|e| net_error(&e))
+    }
+    /// One exchange's quotes. It refuses the whole list (Upbit 404, Binance 400) when it does not know one coin, so a refused
+    /// list is asked again in halves until only the unknown coins are left out. Ten refusals without an answer = the exchange is down.
+    async fn group_quotes(&self, p: &str, group: Vec<String>, out: &mut Vec<Value>) -> Result<(), String> {
+        let known: Vec<String> = { let gone = self.gone.lock().unwrap(); group.iter().filter(|s| !gone.contains(*s)).cloned().collect() };
+        let mut parts = VecDeque::from([if known.is_empty() { group } else { known }]);
+        let (mut refused, mut bad, mut answered) = (0, Vec::new(), false);
+        while let Some(mut part) = parts.pop_front() {
+            let (status, text) = self.fetch(&core::quotes_url(p, &part)).await?;
+            if matches!(status, 400 | 404) {
+                refused += 1;
+                if part.len() > 1 {
+                    let half = part.split_off(part.len() / 2);
+                    parts.extend([part, half]);
+                } else {
+                    bad.append(&mut part);
+                }
+                if !answered && (refused == 10 || parts.is_empty()) {
+                    return Err(status_error(status));
+                }
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                return Err(status_error(status));
+            }
+            match nat(parse_text(&text).and_then(|v| core::quotes_rows(p, &v)), &text)? {
+                Value::Array(x) => out.extend(x),
+                x => out.push(x),
+            }
+            answered = true;
         }
-        Ok(text)
+        self.gone.lock().unwrap().extend(bad);
+        Ok(())
     }
     pub async fn bars(self: &Arc<Self>, a: &Value) -> Result<Value, String> {
         let g = |k: &str| a.get(k).cloned().unwrap_or(Value::Null);
@@ -239,17 +277,18 @@ impl Backend {
         }
         let up: Vec<String> = list.iter().filter(|s| provider_of(s) == "upbit").cloned().collect();
         let bin: Vec<String> = list.iter().filter(|s| provider_of(s) == "binance").cloned().collect();
-        let mut result = Vec::new();
+        let (mut result, mut failed) = (Vec::new(), None);
         for (p, group) in [("upbit", up), ("binance", bin)] {
             if group.is_empty() {
                 continue;
             }
-            let text = self.request(&core::quotes_url(p, &group)).await?;
-            let parsed = parse_text(&text);
-            match nat(parsed.and_then(|v| core::quotes_rows(p, &v)), &text)? {
-                Value::Array(x) => result.extend(x),
-                x => result.push(x),
+            // one exchange that is down does not stop the other
+            if let Err(e) = self.group_quotes(p, group, &mut result).await {
+                failed.get_or_insert(e);
             }
+        }
+        if let Some(e) = failed.filter(|_| result.is_empty()) {
+            return Err(e);
         }
         let data = Value::Array(result);
         let mut q = self.quotes.lock().unwrap();

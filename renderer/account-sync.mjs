@@ -30,7 +30,7 @@ const engineIds=new Set(Object.values(ENGINE).filter(x=>x&&typeof x==='object'&&
 const okIndicator=id=>engineIds.has(id)||id==='penny-swing-stats'||id==='penny-stage-zones'||id==='coin-flow'||id==='coin-flow-layer'||id==='cftc-cot'||exportSavedScripts().some(s=>scriptIndicatorId(s.id)===id);
 
 // ---------- charts: drawings and alerts live in each chart, so `store.want` holds what the account and this PC agree on ----------
-const CHARTS=['drawings','alerts'],seen=new WeakMap();
+const CHARTS=['drawings','alerts'],seen=new WeakMap(),heard=new WeakMap();let quiet=0;
 const instOf=w=>(String(w.exchange?.()||'')+':'+w.symbol()).toUpperCase();
 const mayDraw=d=>d&&d.tool!=='penny-image'&&!String(d.id).startsWith('penny-plan-')&&!d.paneIndex&&d.policy?.persistent!==false;
 const mayAlert=a=>a?.source&&a.source.kind!=='indicator'&&!a.source.input&&a.scope;
@@ -71,13 +71,89 @@ function seedCharts(){
 const slice=(m,inst)=>{const p=inst+'|',out={};for(const [k,v] of Object.entries(m))if(k.startsWith(p))out[k.slice(p.length)]=v;return out;};
 function act(kind,w,op,k,v,have){
  try{
-  if(op==='drop')return kind==='drawings'?w.draw.untracked(()=>w.draw.remove(have.ids.get(k))):w.alerts.remove(have.ids.get(k));
-  if(kind==='drawings'){if(op==='add')w.draw.untracked(()=>w.draw.add({...structuredClone(v),id:'s'+k}));else{const {tool,...patch}=structuredClone(v);w.draw.untracked(()=>w.draw.update(have.ids.get(k),patch));}return;}
-  if(op==='set')w.alerts.remove(have.ids.get(k));
-  const {interval,...alert}=structuredClone(v);if(interval!==w.interval())return;
+  if(op==='drop')return kind==='drawings'?quietly(()=>w.draw.untracked(()=>w.draw.remove(have.ids.get(k)))):quietly(()=>w.alerts.remove(have.ids.get(k)));
+  if(kind==='drawings'){if(op==='add')quietly(()=>w.draw.untracked(()=>w.draw.add({...structuredClone(v),id:'s'+k})));else{const {tool,...patch}=structuredClone(v);quietly(()=>w.draw.untracked(()=>w.draw.update(have.ids.get(k),patch)));}return;}
+  if(op==='set')quietly(()=>w.alerts.remove(have.ids.get(k)));
+  const {interval,...alert}=structuredClone(v);
   if(alert.source.kind==='drawing'){const id=[...have.keys].find(([,key])=>key===alert.source.drawingId)?.[0];if(!id)return;alert.source.drawingId=id;}
-  w.alerts.add(alert);
+  const spent=window.pennyTabAlerts?.fired()[instOf(w)+'|'+k],made=quietly(()=>w.alerts.add({...alert,...(spent?{state:spent==='off'?'disabled':'triggered'}:{})})); // it rang while no chart here held it
+  if(interval!==w.interval())quietly(()=>w.alerts.update(made.id,{scope:{...made.scope,interval}}));
  }catch(e){console.warn('account sync: chart',kind,op,e?.message);}
+}
+// Alarms. A chart keeps those of every symbol it has shown, rung ones too, and other tabs keep copies; the comparison above only sees
+// the symbol on screen and what is still armed. So a deletion is carried out by name, wherever a copy is: `forget` for one the user
+// deleted here (on a chart, in the list, by the AI), `dropAlerts` for one that another device deleted.
+const quietly=f=>{quiet++;try{return f();}finally{quiet--;}}; // the sync's own removals are not the user's
+// The drawing an alarm hangs on, with its account key. While its chart shows another symbol the drawing is not on the chart: it is looked up in
+// what that pane has saved (`at`: [tab, pane]; a drawing's id is only its number in one chart) and in the account. away: the account's copy first.
+const docs=new Map();
+const savedDraws=(tab,pane,inst)=>{const out=[];for(const key of Object.keys(localStorage))if(key.endsWith('-'+tab+':grid-drawings')&&key.startsWith('oac-widget:')){
+ const raw=localStorage.getItem(key);if(docs.get(key)?.raw!==raw)docs.set(key,{raw,charts:jget(key,{})?.charts||{}});
+ for(const [id,insts] of Object.entries(docs.get(key).charts))if(!pane||id===pane)for(const [k,doc] of Object.entries(insts||{}))if(decodeURIComponent(k).toUpperCase()===inst)out.push(...doc?.drawings||[]);}return out;};
+function drawOf(a,draws=[],at,away){
+ const id=a.source.drawingId,inst=scopeOf(a),all=store?.want?.drawings||{},d=draws.find(d=>d.id===id)||at&&savedDraws(at[0],at[1],inst).find(d=>d.id===id);
+ let key=d?M.drawingKey(d):/^s(\d+-.+)$/.exec(id)?.[1];
+ if(!key){const ks=Object.keys(all).filter(k=>k.startsWith(inst+'|')&&k.slice(inst.length+1).replace(/^\d+-/,'')===id);if(ks.length!==1)return null;key=ks[0].slice(inst.length+1);}
+ const far=all[inst+'|'+key];return d&&!(away&&far&&!offList().has('drawings'))?{tool:d.tool,points:d.points,key}:{tool:far?.tool,points:far?.points,key};
+}
+const alertName=(a,draws,at)=>{const d=a.source.kind==='drawing'?drawOf(a,draws,at):{};return d&&scopeOf(a)+'|'+M.alertKey(a,()=>d.key);};
+const placeOf=w=>[window.desktopUI?.activeId,(window.grid?.cells?.()||[]).find(c=>c.widget===w)?.id];
+const widgets=()=>(window.grid&&!window.grid.isDestroyed?window.grid.cells():[]).map(c=>c.widget).filter(w=>w?.alerts&&!w.isDestroyed);
+function takeOff(test){quietly(()=>{
+ for(const w of widgets()){const draws=w.draw?.drawings?.()||[];for(const a of w.alerts.list())if(mayAlert(a)&&test(a,draws,placeOf(w)))w.alerts.remove(a.id);}
+ window.desktopUI?.alertsRemove?.((a,draws,at)=>mayAlert(a)&&test(a,draws,at));});}
+function dropAlerts(names){const set=new Set(names);if(!set.size)return;takeOff((a,draws,at)=>set.has(alertName(a,draws,at)));if(!extra())line?.postMessage({out:'drop',names:[...set]});}
+// every copy of an alarm says the same: on, off or rung (a duplicated tab, a tab that comes back from a window of its own)
+function spread(states){
+ const at=(a,draws,place)=>{if(!mayAlert(a))return null;const st=states[alertName(a,draws,place)];return st&&st!==a.state&&!(st==='disabled'&&a.state!=='armed')?st:null;};
+ quietly(()=>{for(const w of widgets()){const draws=w.draw?.drawings?.()||[];for(const a of w.alerts.list()){const st=at(a,draws,placeOf(w));if(st)w.alerts.update(a.id,{state:st,...(st==='triggered'?{lastTriggeredAt:Date.now()/1000}:{})});}}});
+ const ui=window.desktopUI;for(const t of ui?.getState?.()?.tabs||[])if(t.id!==ui.activeId)for(const p of t.workspace?.panes||[])for(const a of p.chart?.alerts?.alerts||[]){const st=at(a,Object.values(p.chart.drawings?.drawings||[]),[t.id,p.id]);if(st)ui.alertSpent(t.id,p.id,a.id,st);}
+ if(!extra())line?.postMessage({out:'state',states});
+}
+// a tab that was in a window of its own: what was switched on the phone meanwhile is known here only
+function tabBack(tabs){
+ if(!store?.want||offList().has('alerts'))return;const fired=window.pennyTabAlerts?.fired()||{};
+ for(const t of tabs)for(const p of t.workspace?.panes||[])for(const a of p.chart?.alerts?.alerts||[]){if(!mayAlert(a))continue;
+  const k=alertName(a,Object.values(p.chart.drawings?.drawings||[]),[t.id,p.id]);if(k&&Object.hasOwn(store.want.alerts,k))a.state=!fired[k]?'armed':fired[k]==='off'?'disabled':'triggered';}
+}
+function forget(names){
+ dropAlerts(names);if(!store?.want||offList().has('alerts'))return;
+ for(const k of names)delete store.want.alerts[k];store.gone.alerts=[...new Set([...(store.gone.alerts||[]),...names])].slice(-2000);persist();soon();
+}
+// an alarm for a symbol that no chart here has to show. false: no account, so it can only live on a chart
+function setAlert(inst,value){
+ if(!acct.signedIn||!store?.want||offList().has('alerts'))return false;
+ const {interval,...a}=value,k=inst+'|'+M.alertKey({...a,scope:{interval}});keep('alerts',k,value);window.pennyTabAlerts?.spend(k,false);return k;
+}
+function keep(kind,k,value){store.want[kind][k]=value;store.gone[kind]=(store.gone[kind]||[]).filter(x=>x!==k);persist();soon();}
+// What the user does to an alarm or a line is taken down at once, from the chart's own events: two seconds later the chart may show another
+// symbol, or its tab may be closed. {names} the alarm's name before and after, {value} the alarm while it is on, {st} its state.
+function note({was,name,value,st,drawing,lost,hangs}){
+ const off=offList(),kept=k=>{const i=k.indexOf('|');return savedCharts('drawings').some(x=>x.other&&x.inst===k.slice(0,i)&&Object.hasOwn(x.map,k.slice(i+1)));};
+ if(lost){if(store?.want&&!off.has('drawings')&&!kept(lost)){delete store.want.drawings[lost];store.gone.drawings=[...new Set([...(store.gone.drawings||[]),lost])].slice(-2000);persist();soon();}return;}
+ if(hangs&&kept(hangs))return; // the line went with one of two copies of a tab: the other one keeps it, and its alarm
+ if(drawing){if(store?.want&&!off.has('drawings'))keep('drawings',drawing.k,drawing.v);return;}
+ if(was&&was!==name&&(!name||store?.want&&!off.has('alerts')))forget([was]);
+ if(!name||st===undefined||!store?.want||off.has('alerts'))return;
+ if(st==='armed')keep('alerts',name,value);
+ if(st==='armed'||Object.hasOwn(store.want.alerts,name))window.pennyTabAlerts?.spend(name,st!=='armed',st!=='triggered');
+ spread({[name]:st==='expired'?'disabled':st});
+}
+// a tab in a window of its own tells the main window, which keeps the account and the alarm server
+const extra=()=>!!(window.desktopWindow?.detached||window.desktopWindow?.panelOnly),line=typeof BroadcastChannel==='function'?new BroadcastChannel('penny-alarms'):null;
+const tell=m=>extra()?line?.postMessage(JSON.parse(JSON.stringify(m))):note(m);
+function hear(){
+ if(!window.grid||window.grid.isDestroyed)return;
+ for(const w of widgets()){
+  if(heard.has(w))continue;
+  const draws=()=>w.draw?.drawings?.()||[],nameOf=a=>mayAlert(a)?alertName(a,draws(),placeOf(w)):null,names=new Map(),shown=k=>widgets().some(o=>o!==w&&k.startsWith(instOf(o)+'|')&&(o.draw?.drawings?.()||[]).some(d=>instOf(o)+'|'+M.drawingKey(d)===k));heard.set(w,names);
+  const learn=()=>{names.clear();for(const a of w.alerts.list())names.set(a.id,nameOf(a));};learn();w.chart.on('alerts:restored',learn);
+  const changed=({alert})=>{const was=names.get(alert.id),name=nameOf(alert);names.set(alert.id,name);if(quiet||!mayAlert(alert)||!name)return;const key=alert.source.kind==='drawing'&&drawOf(alert,draws(),placeOf(w))?.key;tell({was,name,st:alert.state,value:M.alertValue(alert,()=>key)});};
+  for(const e of ['alert:created','alert:updated','alert:triggered','alert:expired'])w.chart.on(e,changed);
+  w.chart.on('alert:removed',({alert,reason})=>{const name=names.get(alert.id)||nameOf(alert);names.delete(alert.id);if(!quiet&&name&&mayAlert(alert)&&(reason==='removed'||reason==='drawing-removed')){const key=reason==='drawing-removed'&&drawOf(alert,draws(),placeOf(w))?.key,k=key&&scopeOf(alert)+'|'+key;if(!k||!shown(k))tell({was:name,hangs:k||undefined});}});
+  w.chart.on('draw:remove',({drawing:d})=>{const k=instOf(w)+'|'+M.drawingKey(d);if(!quiet&&mayDraw(d)&&!shown(k))tell({lost:k});});
+  for(const e of ['draw:add','draw:update'])w.chart.on(e,({drawing:d})=>{if(!quiet&&mayDraw(d))tell({drawing:{k:instOf(w)+'|'+M.drawingKey(d),v:M.drawingValue(d)}});});
+ }
 }
 // every 2 s and right before a sync: what the user drew or removed goes to `want`, what another PC changed goes to the chart.
 // Signed out it only takes notes: `want` also holds symbols this PC never opened, so it is kept, and a drawing counts as deleted
@@ -85,6 +161,7 @@ function act(kind,w,op,k,v,have){
 function watchCharts(){
  if(!store?.want||!window.grid)return;
  const live=cells(),off=offList();
+ if(acct.signedIn&&!off.has('alerts')&&store.gone.alerts?.length){const gone=new Set(store.gone.alerts.filter(k=>!Object.hasOwn(store.want.alerts,k)));takeOff((a,draws,at)=>a.state!=='armed'&&gone.has(alertName(a,draws,at)));} // rung here, deleted elsewhere
  for(const kind of CHARTS){
   if(off.has(kind))continue;
   const saved=savedCharts(kind).filter(x=>x.other);let dirty=false;
@@ -142,7 +219,7 @@ const kinds={
    for(const [name,n] of have)if(!Object.hasOwn(e,'l|'+name))await api('layoutRemove',{id:n.id});}},
  ...settingsKinds({api,base:kind=>store.base[kind]||{}})
 };
-function chartWrite(kind,e){const old=store.want[kind];store.gone[kind]=[...(store.gone[kind]||[]).filter(k=>!Object.hasOwn(e,k)),...Object.keys(old).filter(k=>!Object.hasOwn(e,k))].slice(-2000);store.want[kind]={...e};}
+function chartWrite(kind,e){const old=store.want[kind];if(kind==='alerts')dropAlerts(Object.keys(old).filter(k=>!Object.hasOwn(e,k)));store.gone[kind]=[...(store.gone[kind]||[]).filter(k=>!Object.hasOwn(e,k)),...Object.keys(old).filter(k=>!Object.hasOwn(e,k))].slice(-2000);store.want[kind]={...e};}
 const collect=async kind=>(SETTINGS.includes(kind)?M.fullMap:M.trueMap)(kind,await kinds[kind].read(),store.echo[kind]);
 async function writeBack(kind,e){
  await kinds[kind].write(e);
@@ -230,13 +307,15 @@ async function take(name,device){
  if(name==='indicators'){const w=window.grid?.active?.()?.widget;return !!w&&applyTemplate(w,M.keepRefused(d.body,savedTemplate(),okIndicator));}
  await api('layoutPut',{name:l10n('acct.screenOf',{p0:d.device}),state:d.body});return true;
 }
-window.pennyAccountSync={status:()=>({acct,state,conflicts,big:store?.big||[],waiting:acct.signedIn?waiting():0,at:store?.at||0}),login,logout,sync,settle,take,devices,off:offList,setOff:list=>{localStorage.setItem(OFF_KEY,JSON.stringify(list));soon();},when:t=>new Date(t).toLocaleString(uiLocale(),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),KINDS,store:()=>store};
+window.pennyAccountSync={status:()=>({acct,state,conflicts,big:store?.big||[],waiting:acct.signedIn?waiting():0,at:store?.at||0}),login,logout,sync,settle,take,devices,off:offList,setOff:list=>{localStorage.setItem(OFF_KEY,JSON.stringify(list));soon();},when:t=>new Date(t).toLocaleString(uiLocale(),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),KINDS,store:()=>store,forget,setAlert,alertName,drawOf,spread,tabBack};
 
 // ---------- start: only the main window ----------
 await window.ready;
-if(!window.desktopWindow?.panelOnly&&!window.desktopWindow?.detached){
+if(!window.desktopWindow?.panelOnly)setInterval(hear,250);
+if(extra()){window.pennyAlarmLink={rings:(...a)=>tell({rings:a})};line?.addEventListener('message',({data:m})=>{if(m.out==='drop')dropAlerts(m.names);else if(m.out==='state')spread(m.states);});}else{
  acct=await api('accountStatus').catch(()=>acct);if(acct.signedIn){await openStore();setTimeout(()=>void sync(),6000);}
  else{const saved=await api('accountBase').catch(()=>null);if(saved?.v===1&&saved.want){acct={...acct,uid:saved.uid};await openStore();}}
+ line?.addEventListener('message',e=>e.data.out?0:e.data.rings?window.pennyAlarmLink?.rings(...e.data.rings):note(e.data));
  setInterval(watchCharts,2000);setInterval(()=>void check(),15000);
  addEventListener('focus',()=>{if(acct.signedIn&&Date.now()-lastPull>60000&&Date.now()>nextTry)void sync();});
  addEventListener('pagehide',()=>{if(store)void bridge.accountSaveBase(store);});

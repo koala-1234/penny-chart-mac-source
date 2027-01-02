@@ -336,9 +336,9 @@ fn main() {
                 }
             }
         }
-        // a click on the Dock icon while every window is hidden (kept in the background)
+        // a click on the Dock icon while every window, or only the main one, is hidden (kept in the background)
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { has_visible_windows: false, .. } => mods::background::open(),
+        RunEvent::Reopen { has_visible_windows, .. } if !has_visible_windows || mods::background::main_hidden() => mods::background::open(),
         _ => {}
     });
 }

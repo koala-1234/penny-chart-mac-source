@@ -581,19 +581,33 @@ impl FreeEngine {
         if let Some(y) = self.yahoo_kr.lock().unwrap().get(symbol) {
             return Ok(y.clone());
         }
+        // Yahoo also lists many stocks under the other market's ending, with a price that stopped in 2024: the one that traded last is the real one
+        let mut best: Option<(f64, String)> = None;
+        let mut failed = None;
         for suffix in [".KS", ".KQ"] {
-            if let Ok(r) = self.get(&format!("{CHART}{symbol}{suffix}?interval=1d&range=5d")).await {
-                let len = path(&r, &["chart", "result", "0", "timestamp"]).map(|ts| match ts {
-                    Value::Array(a) => a.len(),
-                    Value::String(s) => crate::jsutil::len16(s),
-                    _ => 0,
-                });
-                if len.unwrap_or(0) > 0 {
-                    let y = format!("{symbol}{suffix}");
-                    self.yahoo_kr.lock().unwrap().insert(symbol.into(), y.clone());
-                    return Ok(y);
+            match self.get(&format!("{CHART}{symbol}{suffix}?interval=1d&range=5d")).await {
+                Ok(r) => {
+                    if let Some(at) = path(&r, &["chart", "result", "0", "meta", "regularMarketTime"]).and_then(|v| v.as_f64()) {
+                        if best.as_ref().is_none_or(|b| at > b.0) {
+                            best = Some((at, format!("{symbol}{suffix}")));
+                        }
+                        if at > self.now() / 1000.0 - 14.0 * 86400.0 {
+                            failed = None;
+                            break;
+                        }
+                    }
                 }
+                Err(e) if e.status == Some(404) => {}
+                Err(e) => failed = Some(e),
             }
+        }
+        // no answer from the other market: a price that stopped long ago is not taken for this stock's
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        if let Some((_, y)) = best {
+            self.yahoo_kr.lock().unwrap().insert(symbol.into(), y.clone());
+            return Ok(y);
         }
         Err(EngineError::new(tl("ui.4c4015175dd3")))
     }

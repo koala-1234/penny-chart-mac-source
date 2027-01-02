@@ -56,7 +56,7 @@ pub fn language() -> &'static str {
 
 /// What Windows does there, macOS does here (the same list as `MAC_WORDS` in renderer/i18n.mjs).
 #[cfg(target_os = "macos")]
-const MAC_WORDS: [(&str, &str); 20] = [
+const MAC_WORDS: &[(&str, &str)] = &[
     (" Windows 창", " 창"),
     ("Windows 알림", "macOS 알림"),
     ("Windows 보안", "macOS 보안"),
@@ -77,10 +77,23 @@ const MAC_WORDS: [(&str, &str); 20] = [
     ("Windows user name", "macOS user name"),
     ("Windows-reserved", "macOS-reserved"),
     ("used by Windows", "used by macOS"),
+    ("윈도우 PowerShell(터미널)", "터미널"),
+    ("PowerShell 열기", "터미널 열기"),
+    ("작업 표시줄의 검은 창", "열린 터미널 창"),
+    ("작업표시줄 제외", "메뉴 막대와 Dock 제외"),
+    ("탐색기로", "Finder로"),
+    ("알림 영역(트레이) 아이콘", "화면 위 메뉴 막대 아이콘"),
+    ("트레이 아이콘", "메뉴 막대 아이콘"),
+    ("Windows PowerShell (a terminal)", "Terminal"),
+    ("Open PowerShell", "Open Terminal"),
+    ("console window on the taskbar", "Terminal window"),
+    ("no taskbar", "no menu bar or Dock"),
+    ("the system tray", "the menu bar"),
+    ("tray icon", "menu bar icon"),
 ];
 #[cfg(target_os = "macos")]
 fn mac_text(text: &str) -> std::borrow::Cow<'_, str> {
-    if !text.contains("Windows") && !text.contains("윈도우") {
+    if !["Windows", "윈도우", "PowerShell", "표시줄", "탐색기", "트레이", "taskbar", "tray"].iter().any(|w| text.contains(w)) {
         return text.into();
     }
     MAC_WORDS.iter().fold(text.to_string(), |s, (a, b)| s.replace(a, b)).into()

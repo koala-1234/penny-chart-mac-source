@@ -16,6 +16,9 @@
    Object.defineProperty(C.prototype,'metaKey',{...m,get(){return false;}});
   }
   try{Object.defineProperty(Navigator.prototype,'platform',{configurable:true,enumerable:true,get:()=>'Win32'});}catch(_){}
+  // a trackpad pinch also arrives as Ctrl+wheel, but 10% of finger movement zoomed the chart by 1% only: make it follow the fingers
+  let pinch=false;addEventListener('gesturestart',()=>{pinch=true;},true);addEventListener('gestureend',()=>{pinch=false;},true);
+  addEventListener('wheel',e=>{if(pinch&&e.ctrlKey)Object.defineProperty(e,'deltaY',{value:e.deltaY/Math.log(1.1)});},{capture:true,passive:true});
   // missing in WebKit, or only there in a secure context
   if(!window.requestIdleCallback){window.requestIdleCallback=(f)=>setTimeout(()=>f({didTimeout:false,timeRemaining:()=>10}),1);window.cancelIdleCallback=clearTimeout;}
   if(window.crypto&&!crypto.randomUUID)crypto.randomUUID=()=>{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return h.replace(/^(.{8})(.{4})(.{4})(.{4})/,'$1-$2-$3-$4-');};

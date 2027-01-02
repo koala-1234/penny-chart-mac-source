@@ -14,7 +14,8 @@ export function initAttachments({anchor,input,host,notify=()=>{}}){
  const mk=(cls,title,html)=>{const b=document.createElement('button');b.type='button';b.className='ai-tool '+cls;b.title=title;b.setAttribute('aria-label',title);b.innerHTML=html;return b;};
  const attachBtn=mk('ai-attach-btn',l10n("menus.703da3c1282f"),CLIP),micBtn=mk('ai-mic-btn',l10n("menus.cf029851ae19"),MIC);
  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.hidden=true;
- anchor.before(attachBtn,micBtn);host.append(picker);input.before(chips);
+ anchor.before(attachBtn);if(!globalThis.__PENNY__?.mac)anchor.before(micBtn);   // Windows voice typing (Win+H); there is no such call on a Mac
+ host.append(picker);input.before(chips);
  const paint=()=>{chips.hidden=!files.length;chips.replaceChildren(...files.map((f,i)=>{const c=document.createElement('span');c.className='ai-chip';
    if(f.preview){const im=document.createElement('img');im.src=f.preview;im.alt='';c.append(im);}
    const t=document.createElement('span');t.textContent=f.name+' · '+kb(f.size);const x=document.createElement('button');x.type='button';x.textContent='×';x.title=l10n("ui.191b58296d0e");x.setAttribute('aria-label',f.name+l10n("ui.177e68601feb"));x.onclick=()=>{files.splice(i,1);paint();};c.append(t,x);return c;}));

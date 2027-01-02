@@ -18,7 +18,7 @@ sha2 = { version = "0.10", optional = true }
 aes-gcm = { version = "0.10", optional = true }
 zeroize = { version = "1", optional = true }
 unicode-normalization = { version = "0.1", optional = true }
-reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls", "gzip", "brotli", "deflate"] }  # http
+reqwest = { version = "0.12", optional = true, default-features = false, features = ["rustls-tls", "native-tls", "gzip", "brotli", "deflate"] }  # http
 base64 = { version = "0.22", optional = true }  # http
 # add module dependencies below, each as optional = true and listed under its feature
 tokio = { version = "1", default-features = false, features = ["sync", "rt", "time"] }  # stage-2 market modules (OnceCell: one job per key); already built for reqwest

@@ -42,6 +42,9 @@ export function initAiPanel(){
  const isImage=f=>/^image\//.test(String(f.type||''))||/\.(png|jpe?g|gif|webp)$/i.test(String(f.name||''));
  const sameFile=(a,b)=>a.name===b.name&&a.size===b.size;
  function setContext(d){const key=d.exchange+':'+d.symbol;if(current&&key!==contextKey){$('#aiComposeStatus').textContent=l10n("ui.70506a7694fc");return false;}if(key!==contextKey){if(contextKey)conversations.set(contextKey,{nodes:[...log.childNodes],history:[...history],draft:input.value,images});const saved=conversations.get(key);log.replaceChildren(...(saved?.nodes||[]));history.splice(0,history.length,...(saved?.history||[]));images=saved?.images||[];input.value=saved?.draft||'';contextKey=key;queueMicrotask(()=>window.dispatchEvent(new Event('ai:context')));}window.pennyContext=structuredClone(d);$('#aiChartContext').textContent=d.symbol+' · '+d.interval+l10n("ui.e47968416565");return true;}
+ // a past conversation opened from the list stays until the live chart changes symbol or another conversation is opened
+ let browsing=null;
+ function isBrowsing(live){if(!browsing)return false;browsing.live??=live;if(browsing.key!==contextKey||browsing.key===live||browsing.live!==live)browsing=null;return !!browsing;}
  function exportConversation(key=contextKey){const state=key===contextKey?{nodes:[...log.childNodes],history:[...history],draft:input.value}:conversations.get(key);if(!state)return {key,history:[],messages:[],draft:''};return {key,history:state.history,messages:state.nodes.map(n=>({role:n.className||'ai-msg ai-bot',text:n.textContent||''})),draft:state.draft};}
  function importConversation(state){if(!state||typeof state.key!=='string'||!Array.isArray(state.messages)||!Array.isArray(state.history))return false;const nodes=state.messages.slice(-80).map(m=>{const n=document.createElement('div');n.className='ai-msg '+(String(m.role).includes('ai-user')?'ai-user':'ai-bot');n.textContent=String(m.text||'').slice(0,100000);return n;});const next={nodes,history:state.history.slice(-8).map(h=>({q:String(h.q||'').slice(0,20000),a:String(h.a||'').slice(0,14000)})),draft:String(state.draft||'').slice(0,20000)};conversations.set(state.key,next);if(state.key===contextKey&&!current){log.replaceChildren(...nodes);history.splice(0,history.length,...next.history);input.value=next.draft;}return true;}
  // conversations survive restarts: saved per symbol when an answer finishes (viewer: ai-history.mjs), restored here
@@ -97,7 +100,7 @@ export function initAiPanel(){
   initAiHistory({tab:$('#aiTab'),toggle,currentKey:()=>contextKey,openConversation:key=>{const e=readHistory()[key];if(!e?.ctx?.symbol||key===contextKey)return;
    if(current){$('#aiComposeStatus').textContent=l10n("ui.92b99f285979");return;}
    // bars are not stored; the AI fetches fresh candles through its chart tools
-   setContext({...e.ctx,bars:[],result:null,sample:false,message:''});window.dispatchEvent(new Event('ai:context'));}});}
+   setContext({...e.ctx,bars:[],result:null,sample:false,message:''});browsing={key};window.dispatchEvent(new Event('ai:context'));}});}
  // ask(text) is used by the top AI bar: same run, same history, shown in this tab too. Returns the run id (null when busy).
- return {refreshStatus,picker,setContext,exportConversation,importConversation,getContext:()=>window.pennyContext,ask:(text,files)=>{if(current||!String(text||'').trim())return null;input.value=String(text);extraFiles=files?.payload?.length?files:null;void ask();return current;},stop:()=>{if(current)void window.tossDesk.aiCancel({runId:current});},busy:()=>!!current};
+ return {refreshStatus,picker,setContext,isBrowsing,exportConversation,importConversation,getContext:()=>window.pennyContext,ask:(text,files)=>{if(current||!String(text||'').trim())return null;input.value=String(text);extraFiles=files?.payload?.length?files:null;void ask();return current;},stop:()=>{if(current)void window.tossDesk.aiCancel({runId:current});},busy:()=>!!current};
 }

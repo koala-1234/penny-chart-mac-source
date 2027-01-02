@@ -123,7 +123,30 @@ impl Svc {
     }
 }
 
+/// The member's own alarm server: userData/alarm-server.json {url, key}. `null` only asks whether there is one. The page never sees the key.
+async fn alarm_sync(file: &std::path::Path, body: Value) -> Result<Value, String> {
+    let c = read(file);
+    let text = |k: &str| c.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let (url, key) = (text("url"), text("key"));
+    let ready = !key.is_empty() && (url.starts_with("https://") || url.starts_with("http://127.0.0.1:"));
+    if body.is_null() || !ready {
+        return Ok(json!({"ready": ready}));
+    }
+    let mut r = Request { method: "POST".into(), url: format!("{url}/v1/sync"), timeout_ms: 20_000, no_redirect: true, ..Default::default() }.header("content-type", "application/json").header("authorization", format!("Bearer {key}"));
+    r.body = Some(body.to_string().into_bytes());
+    let res = send(r).await.map_err(|_| "network".to_string())?;
+    if !res.ok() {
+        return Err(format!("server {}", res.status));
+    }
+    res.json().map_err(|_| "server".into())
+}
+
 pub fn register(r: &mut Router, ctx: &Arc<Ctx>) {
+    let file = ctx.user_data.join("alarm-server.json");
+    r.handle("alarm:sync", move |c| {
+        let file = file.clone();
+        async move { Ok(envelope(alarm_sync(&file, arg(&c, 0)).await)) }
+    });
     let svc = SVC.get_or_init(|| Arc::new(Svc::load(&ctx.user_data))).clone();
     for ch in ["account:status", "account:login", "account:logout", "account:pull", "account:push", "account:base", "account:saveBase"] {
         let svc = svc.clone();

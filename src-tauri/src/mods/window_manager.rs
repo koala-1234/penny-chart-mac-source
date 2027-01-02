@@ -192,12 +192,56 @@ pub fn create_main_window(ctx: &Arc<Ctx>, show: bool) -> u64 {
     if !show {
         o.insert("show".into(), json!(false));
     }
+    #[cfg(target_os = "macos")]
+    for (k, v) in main_place(ctx) {
+        o.insert(k, v);
+    }
     o.insert("webPreferences".into(), json!({"preload": "preload.cjs", "nodeIntegration": false, "contextIsolation": true, "sandbox": true, "backgroundThrottling": false}));
     wc::create(ctx, id, &Value::Object(o), json!({"popups": true}));
     set_root(ctx, id);
     super::fit_window::attach(ctx, id);
+    #[cfg(target_os = "macos")]
+    keep_main_place(ctx, id);
     wc::attach_toss(ctx, id);
     id
+}
+/// Mac: the main window opens where it was last (`<userData>/main-window.json`); fit_window brings it back when that screen is gone.
+#[cfg(target_os = "macos")]
+fn main_place(ctx: &Ctx) -> Map<String, Value> {
+    let v: Value = std::fs::read(ctx.user_data.join("main-window.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let n = |k: &str| v.get(k).and_then(|x| x.as_f64());
+    match (n("x"), n("y"), n("width"), n("height")) {
+        (Some(x), Some(y), Some(w), Some(h)) if w >= 400.0 && h >= 300.0 => wc::obj(vec![("x", json!(x)), ("y", json!(y)), ("width", json!(w)), ("height", json!(h))]),
+        _ => Map::new(),
+    }
+}
+#[cfg(target_os = "macos")]
+fn save_main_place(ctx: &Ctx, id: u64) {
+    if wc::fake(ctx) || !wc::alive(ctx, id) || wc::is_fullscreen(ctx, id) || wc::is_minimized(ctx, id) {
+        return;
+    }
+    let (file, b) = (ctx.user_data.join("main-window.json"), wc::bounds(ctx, id).to_string());
+    if std::fs::read_to_string(&file).ok().as_deref() != Some(b.as_str()) {
+        let _ = std::fs::write(file, b);
+    }
+}
+#[cfg(target_os = "macos")]
+fn keep_main_place(ctx: &Arc<Ctx>, id: u64) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let gen = Arc::new(AtomicU64::new(0));
+    for ev in ["move", "resize"] {
+        let (ctx, gen) = (ctx.clone(), gen.clone());
+        wc::on(id, ev, move |_| {
+            let g = gen.fetch_add(1, Ordering::SeqCst) + 1;
+            let (ctx, gen) = (ctx.clone(), gen.clone());
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                if gen.load(Ordering::SeqCst) == g {
+                    save_main_place(&ctx, id);
+                }
+            });
+        });
+    }
 }
 /// `win.loadFile('renderer/index.html')` of the main window.
 pub async fn load_main(ctx: &Arc<Ctx>, id: u64) -> Result<(), String> {
@@ -344,6 +388,10 @@ async fn detach(ctx: &Arc<Ctx>, p: &Value) -> Result<Value, String> {
 
 /// `flush()`: the open detached windows' tabs become the recovery file (background's quit).
 pub async fn flush(ctx: &Arc<Ctx>) {
+    #[cfg(target_os = "macos")]
+    if let Some(m) = main_win() {
+        save_main_place(ctx, m);
+    }
     let list: Vec<(u64, Map<String, Value>)> = with(|w| w.windows.clone()).unwrap_or_default();
     let mut snaps = Vec::new();
     for (win, c) in list {

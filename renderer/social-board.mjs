@@ -279,7 +279,7 @@ export function createSocialPanel(parking,{onTicker}={}){
     // first look at a source: what is already there is not "new"
     if(!s.primed){for(const p of r.posts)seen.add(s.platform+':'+p.id);s.primed=true;}
     else{const news=fresh.filter(p=>!seen.has(p.key)&&!p.pinned&&!muted(p)&&Date.now()-new Date(p.time)<864e5*2);
-     if(news.length&&s.notify&&window.Notification?.permission==='granted'){const p=news[0];new Notification((p.name||'@'+p.author)+' · '+NAME[s.platform],{body:(p.text||p.quote?.text||S.title).slice(0,140),silent:false});}}
+     if(news.length&&s.notify){const p=news[0];void window.tossDesk.notifyAlert({provider:'social',alertId:p.key,interval:'social',time:p.time,title:(p.name||'@'+p.author)+' · '+NAME[s.platform],message:(p.text||p.quote?.text||S.title).slice(0,140)}).catch(()=>{});}}
     save();}}
   catch(e){i.error=e.message;i.code='';}finally{i.busy=false;paintAccounts();paint();}}
  async function addSources(){addMsg.textContent='';const v=input.value.trim();if(!v)return;

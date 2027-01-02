@@ -8,6 +8,7 @@ import {initAppMenu} from './app-menu.mjs';
 import './image-drawings.mjs'; // Register the image drawing before restoring any chart state.
 import {attachDrawingTools} from './drawing-tools.mjs';
 import {attachEasyAlerts} from './draw-alerts.mjs';
+import {attachAlertMenu} from './alert-menu.mjs';
 import './float-windows.mjs';
 import {focusPopout} from './popout.mjs';
 import {initDockToolBridge} from './dock-tool-bridge.mjs';
@@ -147,7 +148,7 @@ async function mount(next,{keepHistory=false,workspace}={}){const indicatorTempl
  if(range&&Math.min(range.to,bars.length-1)-Math.max(range.from,0)<10){w.chart.resetScale();const repaired=w.chart.getVisibleLogicalRange();if(!repaired||repaired.from>=bars.length||repaired.to<0||repaired.to-repaired.from<2){const count=Math.max(40,Math.floor((cell.element.clientWidth||600)/7));w.chart.setVisibleLogicalRange({from:Math.max(-2,bars.length-count),to:bars.length+3});}}viewportKey=key;};
    viewportRepairs.set(w,repairInitialViewport);w.on('data',()=>repairInitialViewport());const observer=new ResizeObserver(()=>repairInitialViewport());observer.observe(cell.element);const destroy=w.destroy.bind(w);w.destroy=()=>{observer.disconnect();destroy();};repairInitialViewport();
    if(!restoringWorkspace&&!w.chart.indicators().length){const template=captureTemplate(grid.active()?.widget)||indicatorTemplate;if(template&&template.indicators.length)applyTemplate(w,template);else if(indicatorTemplate)applyTemplate(w,indicatorTemplate);else w.chart.addIndicator('volume',{});}
-   w.chart.setBranding(false);attachDrawingTools(w);attachEasyAlerts(w);hookIndicators(w);
+   w.chart.setBranding(false);attachDrawingTools(w);attachEasyAlerts(w);attachAlertMenu(w);hookIndicators(w);
    w.series.applyOptions({desktopPriceSeries:true});
    bodyViews.set(w,attachBodyView(w,cell.element,{preserveViewport:restoringWorkspace}));
    if(cryptoModes.includes(mode)){

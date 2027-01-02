@@ -1,5 +1,5 @@
 import {companyBasis} from './company-basis.mjs';
-import {language,t as l10n} from './i18n.mjs';
+import {language,t as l10n,keyText} from './i18n.mjs';
 import {evaluate} from './setup-engine.mjs';
 import {load,engineOptions} from './setup-config.mjs';
 import {lookupSymbol} from './universe.mjs';
@@ -641,7 +641,7 @@ export function createJudgeView(){
   const [simg,schk]=check(IMG_SITE_KEY,X.imgSite);
   go.type='button';go.onclick=()=>void sendToSite(site.value,schk.checked);row.append(site,el('span','jd-sp'),go);web.append(row,simg);
   if(step2){const b=el('button','jd-btn jd-go',T.step2);b.type='button';b.onclick=()=>void copyImage();const a2=el('div','jd-route-row');a2.append(b);web.append(a2);}
-  web.append(el('p','jd-route-tip',X.siteHint));
+  web.append(el('p','jd-route-tip',keyText(X.siteHint)));
   const paste=el('details','jd-paste'),ta=el('textarea'),save=el('button','jd-btn',T.aiPasteSave);paste.append(el('summary',null,T.aiPaste),el('p','jd-dim',T.aiPasteHint),ta);ta.rows=5;save.type='button';
   save.onclick=()=>{const text=ta.value.trim();if(!text)return;storeAi(aiCtx(),{text,source:'site',site:AI_SITES.find(([k])=>k===site.value)?.[1]||''});ta.value='';setStatus(T.aiSaved);paint();};paste.append(save);web.append(paste);
   box.append(web);
@@ -848,7 +848,7 @@ export function createJudgeView(){
   if(!result?.ok)return;const T=P(),name=AI_SITES.find(([k])=>k===id)?.[1]||id;
   if(!await copy(bundle())){setStatus(T.copyFail);return;}
   try{const r=await window.tossDesk.openLink({id});if(r&&r.ok===false)throw Error(r.error?.message||'');}catch(e){setStatus(T.openFail+(e.message||id));return;}
-  step2=!!withImage;paint();setStatus(withImage?T.copiedImg(name):T.copied(name));
+  step2=!!withImage;paint();setStatus(keyText(withImage?T.copiedImg(name):T.copied(name)));
  }
  // step 2: the active chart as a picture (with the box: drawn first when it is missing), through the app's own chart capture
  async function copyImage(){
@@ -858,7 +858,7 @@ export function createJudgeView(){
    await new Promise(res=>requestAnimationFrame(()=>requestAnimationFrame(res)));
    const r=(cell?.element||w?.root)?.getBoundingClientRect();if(!r||r.width<8)throw Error('no chart');
    const res=await window.tossDesk.captureChart({kind:'copy',rect:{x:r.left,y:r.top,width:r.width,height:r.height},name:data.symbol+'-judge'});
-   if(!res?.ok)throw Error(res?.error?.message||'');setStatus(T.imgCopied);
+   if(!res?.ok)throw Error(res?.error?.message||'');setStatus(keyText(T.imgCopied));
   }catch(e){setStatus(T.imgFail+(e.message||e));}
  }
  function askApp(){if(!result?.ok)return;const input=document.querySelector('#aiInput');window.dockWorkspace?.show?.('ai');if(!input)return;input.value=bundle({withBars:false});input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();input.setSelectionRange(input.value.length,input.value.length);input.scrollTop=input.scrollHeight;}
